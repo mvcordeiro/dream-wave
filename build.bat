@@ -25,6 +25,8 @@ if errorlevel 1 (
 if not exist "build" mkdir "build"
 
 echo [0/4] Bundling UI design system...
+python scripts\bundle_wallpapers.py
+if errorlevel 1 exit /b 1
 python scripts\bundle_ui.py
 if errorlevel 1 exit /b 1
 
@@ -44,7 +46,7 @@ cl /nologo /std:c++20 /O2 /GL /Gy /EHsc /W4 /I"build" /DUNICODE /D_UNICODE /DNOM
     build\app.res ^
     /Fe"DreamWave.exe" ^
     /link /LTCG /OPT:REF /OPT:ICF /SUBSYSTEM:WINDOWS ^
-    user32.lib gdi32.lib shell32.lib d3d11.lib dxgi.lib d3dcompiler.lib dwmapi.lib wtsapi32.lib advapi32.lib ole32.lib ws2_32.lib
+    user32.lib gdi32.lib shell32.lib d3d11.lib dxgi.lib d3dcompiler.lib dwmapi.lib wtsapi32.lib advapi32.lib ole32.lib ws2_32.lib windowscodecs.lib
 if errorlevel 1 exit /b 1
 
 echo [3/4] Compiling installer resources (embedding DreamWave.exe)...

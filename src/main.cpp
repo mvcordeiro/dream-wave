@@ -98,6 +98,7 @@ bool HasCommandLineFlag(const wchar_t* flag) {
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     g_app.openSettingsMsg = RegisterWindowMessageW(L"DreamWave_OpenSettings");
     g_app.windowedPreview = HasCommandLineFlag(L"--preview");
     bool openSettingsOnLaunch = HasCommandLineFlag(L"--settings");
@@ -136,6 +137,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             break;
         }
     }
+
+    g_app.settings.activeWallpaperId = g_app.packs[g_app.activeIndex].id;
 
     WNDCLASSEXW wcCtrl = {};
     wcCtrl.cbSize = sizeof(wcCtrl);
@@ -195,7 +198,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         return 1;
     }
 
-    if (!g_app.renderer.LoadPixelShader(g_app.packs[g_app.activeIndex].shaderPath, err)) {
+    if (!g_app.renderer.LoadPixelShader(g_app.packs[g_app.activeIndex], g_app.settings.aeroScene, err)) {
         MessageBoxW(nullptr, err.c_str(), L"DreamWave - Shader Error", MB_OK | MB_ICONERROR);
         g_app.renderer.Shutdown();
         if (hMutex) CloseHandle(hMutex);
@@ -219,7 +222,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&prevCounter);
 
-    float animTime = 0.0f;
+    g_app.aeroStart = GetTickCount64();
     ULONGLONG lastStatusCheck = 0;
 
     MSG msg = {};
@@ -238,6 +241,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ULONGLONG nowTick = GetTickCount64();
         if (nowTick - lastStatusCheck >= 250) {
             lastStatusCheck = nowTick;
+            const auto& settings = g_app.settings;
+            if (settings.aeroMinutes && g_app.ActivePack() && g_app.ActivePack()->id == L"frutiger_aero" &&
+                nowTick - g_app.aeroStart >= settings.aeroMinutes * 60000ULL) {
+                g_app.aeroStart = nowTick;
+                if (SelectAeroScene(g_app, (settings.aeroScene + 1) % kAeroCount)) {
+                    SaveUserSettings(g_app.dataDir, settings, g_app.packs);
+                }
+            }
             if (!g_app.windowedPreview && g_app.settings.autoPause) {
                 g_app.autoPaused = IsDesktopOccluded(g_app.wallpaperHwnd, g_app.settingsHwnd);
             } else {
@@ -254,6 +265,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         prevCounter = nowCounter;
         if (dt > 0.1) dt = 0.1;
 
+        // Keep Studio moving if its own window covers the desktop.
+        if (g_app.autoPaused && !g_app.manualPaused && !g_app.sessionLocked && !g_app.batteryPaused &&
+            nowTick - g_app.lastStudioFrame < 500 && g_app.ActivePack()) {
+            g_app.animationTime += static_cast<float>(dt) * g_app.ActivePack()->current.speed;
+        }
         if (desktopPaused && !previewActive) {
             MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
             continue;
@@ -261,12 +277,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
         WallpaperPack* pack = g_app.ActivePack();
         if (pack) {
-            animTime += static_cast<float>(dt) * pack->current.speed;
+            g_app.animationTime += static_cast<float>(dt) * pack->current.speed;
             if (!desktopPaused) {
-                g_app.renderer.Render(animTime, pack->current);
+                g_app.renderer.Render(g_app.animationTime, pack->current);
             }
             if (previewActive) {
-                g_app.renderer.RenderPreview(animTime, pack->current);
+                g_app.renderer.RenderPreview(g_app.animationTime, pack->current);
             }
         }
 
@@ -296,6 +312,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     if (g_app.wallpaperHwnd) DestroyWindow(g_app.wallpaperHwnd);
     if (g_app.controlHwnd) DestroyWindow(g_app.controlHwnd);
     if (hMutex) CloseHandle(hMutex);
+    CoUninitialize();
 
     return 0;
 }

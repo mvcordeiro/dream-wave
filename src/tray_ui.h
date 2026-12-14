@@ -14,6 +14,10 @@ struct AppState {
     std::vector<WallpaperPack> packs;
     size_t activeIndex = 0;
 
+    float animationTime = 0;
+    ULONGLONG lastStudioFrame = 0;
+    ULONGLONG aeroStart = 0;
+
     bool manualPaused = false;
     bool autoPaused = false;
     bool batteryPaused = false;
@@ -40,6 +44,7 @@ struct AppState {
 
 constexpr UINT WM_TRAYICON = WM_APP + 1;
 
+bool SelectAeroScene(AppState& app, int index);
 bool SwitchWallpaper(AppState& app, size_t newIndex);
 bool ReloadCurrentShader(AppState& app, bool showErrors);
 void RescanWallpapers(AppState& app);

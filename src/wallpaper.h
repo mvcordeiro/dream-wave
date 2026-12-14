@@ -43,7 +43,11 @@ struct ColorPreset {
     Color3 particleColor;
 };
 
+inline constexpr int kAeroCount = 11;
+
 struct AppSettings {
+    int aeroScene = 0;
+    int aeroMinutes = 0; // zero holds the selected scene
     std::wstring activeWallpaperId;
     int targetFps = 60;
     bool autoPause = true;
@@ -51,6 +55,8 @@ struct AppSettings {
 };
 
 std::wstring GetExeDir();
+std::wstring ScenePath(int scene);
+inline int AeroSceneId(int index) { return index == 0 ? 0 : index + 7; }
 std::wstring GetDataDir(const std::wstring& exeDir);
 void EnsureDefaultWallpapers(const std::wstring& dataDir);
 

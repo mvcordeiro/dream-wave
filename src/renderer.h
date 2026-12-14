@@ -14,7 +14,9 @@ public:
     void Shutdown();
 
     bool Resize(int width, int height);
-    bool LoadPixelShader(const std::wstring& hlslPath, std::wstring& outError);
+    bool LoadPixelShader(const WallpaperPack& pack, int aeroScene, std::wstring& outError);
+    bool SetScene(int scene);
+    bool StudioFrame(float time, const WallpaperParams& params, std::string& pixels);
     void Render(float elapsedTime, const WallpaperParams& params);
 
     // Optional live embedded preview inside the Options UI (shares D3D11 device & shader!)
@@ -41,6 +43,13 @@ private:
     Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
     Microsoft::WRL::ComPtr<ID3D11Buffer> m_constantBuffer;
+
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_image;
+    Microsoft::WRL::ComPtr<ID3D11SamplerState> m_sampler;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> m_studioTarget, m_readback;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_studioView;
+    float m_aspect = 1.f;
+    int m_scene = -1;
 
     int m_width = 1;
     int m_height = 1;

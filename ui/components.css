@@ -354,3 +354,17 @@ html, body {
   .dw-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dw-grid-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+.dw-preview--study { aspect-ratio: 16 / 9; flex: none; max-height: none; }
+#aero-scene, .dw-interval input {
+  color-scheme: dark;
+  color: var(--dw-text-primary);
+  background: var(--dw-bg-raised);
+  border: 1px solid var(--dw-border-strong);
+  border-radius: var(--dw-radius-md);
+  padding: 8px;
+  font: inherit;
+}
+#aero-scene { width: 100%; }
+.dw-interval { font-size: 13px; }
+.dw-interval input { width: 6em; }

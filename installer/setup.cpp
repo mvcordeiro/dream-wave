@@ -183,7 +183,7 @@ void RegisterInstalledApp(const fs::path& installDir, const fs::path& exePath, c
         swprintf_s(dateBuf, L"%04d%02d%02d", st.wYear, st.wMonth, st.wDay);
 
         writeStr(hUninst, L"DisplayName", L"DreamWave");
-        writeStr(hUninst, L"DisplayVersion", L"1.0.0");
+        writeStr(hUninst, L"DisplayVersion", L"1.1.0");
         writeStr(hUninst, L"Publisher", L"DreamWave Open Source");
         writeStr(hUninst, L"InstallLocation", installDir.wstring());
         writeStr(hUninst, L"DisplayIcon", exePath.wstring() + L",0");
@@ -373,11 +373,11 @@ LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         if (g_uninstallMode) {
             DrawTextW(hdc, g_stepDone
                 ? L"DreamWave has been cleanly removed from your PC."
-                : L"v1.0.0  \x2022  Remove application, shortcuts, and Windows integration", -1, &subRc, DT_LEFT | DT_SINGLELINE);
+                : L"v1.1.0  \x2022  Remove application, shortcuts, and Windows integration", -1, &subRc, DT_LEFT | DT_SINGLELINE);
         } else {
             DrawTextW(hdc, g_stepDone
-                ? L"v1.0.0 is installed as a Windows app. Click Finish to launch."
-                : L"v1.0.0  \x2022  Ultra-Lean PS3 XMB Live Wallpaper Engine (Direct3D 11)", -1, &subRc, DT_LEFT | DT_SINGLELINE);
+                ? L"v1.1.0 is installed as a Windows app. Click Finish to launch."
+                : L"v1.1.0  \x2022  Ultra-Lean PS3 XMB Live Wallpaper Engine (Direct3D 11)", -1, &subRc, DT_LEFT | DT_SINGLELINE);
         }
 
         if (g_uninstallMode) {

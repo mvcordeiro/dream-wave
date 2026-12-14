@@ -20,3 +20,7 @@ settings.ini
 .vscode/
 Thumbs.db
 desktop.ini
+
+# Personal wallpaper artwork and local Studio captures
+/assets/scenes/*.jpg
+/assets/screenshots/studio-aero.png

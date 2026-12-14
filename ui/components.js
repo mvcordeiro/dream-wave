@@ -49,7 +49,7 @@ export function SliderControl({ label, value, min, max, step, format, onInput })
   const valEl = el('span', { class: 'dw-slider__value dw-mono' }, format(value));
   const input = el('input', {
     class: 'dw-slider__input',
-    type: 'range',
+    type: 'range', 'aria-label': label,
     min, max, step, value,
     onInput: (e) => {
       const next = parseFloat(e.target.value);

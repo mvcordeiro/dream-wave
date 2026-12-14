@@ -22,12 +22,12 @@ jobs:
         run: build.bat
 
       - name: Optional Code Signing (when certificate secret is configured)
-        if: ${{ secrets.SIGN_CERT_BASE64 != '' }}
         shell: pwsh
         env:
           SIGN_CERT_BASE64: ${{ secrets.SIGN_CERT_BASE64 }}
           SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
         run: |
+          if (-not $env:SIGN_CERT_BASE64) { return }
           $pfx = "$env:RUNNER_TEMP\codesign.pfx"
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_CERT_BASE64))
           $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1 -ExpandProperty FullName

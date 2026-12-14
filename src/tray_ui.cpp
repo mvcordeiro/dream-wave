@@ -22,13 +22,22 @@ constexpr UINT ID_TRAY_WALLPAPER_BASE  = 2000;
 
 } // namespace
 
+bool SelectAeroScene(AppState& app, int index) {
+    if (index < 0 || index >= kAeroCount) return false;
+    if (!app.renderer.SetScene(AeroSceneId(index))) return false;
+    app.settings.aeroScene = index;
+    app.aeroStart = GetTickCount64();
+    return true;
+}
+
 bool SwitchWallpaper(AppState& app, size_t newIndex) {
     if (newIndex >= app.packs.size()) return false;
     std::wstring err;
-    if (!app.renderer.LoadPixelShader(app.packs[newIndex].shaderPath, err)) {
+    if (!app.renderer.LoadPixelShader(app.packs[newIndex], app.settings.aeroScene, err)) {
         MessageBoxW(nullptr, err.c_str(), L"DreamWave - Shader Error", MB_OK | MB_ICONERROR);
         return false;
     }
+    app.aeroStart = GetTickCount64();
     app.activeIndex = newIndex;
     app.settings.activeWallpaperId = app.packs[newIndex].id;
     SaveUserSettings(app.dataDir, app.settings, app.packs);
@@ -39,7 +48,7 @@ bool ReloadCurrentShader(AppState& app, bool showErrors) {
     WallpaperPack* pack = app.ActivePack();
     if (!pack) return false;
     std::wstring err;
-    if (!app.renderer.LoadPixelShader(pack->shaderPath, err)) {
+    if (!app.renderer.LoadPixelShader(*pack, app.settings.aeroScene, err)) {
         if (showErrors) {
             MessageBoxW(nullptr, err.c_str(), L"DreamWave - Shader Compile Error", MB_OK | MB_ICONERROR);
         }
@@ -61,6 +70,7 @@ void RescanWallpapers(AppState& app) {
         }
     }
     if (!app.packs.empty()) {
+        app.settings.activeWallpaperId = app.ActivePack()->id;
         ReloadCurrentShader(app, false);
     }
 }

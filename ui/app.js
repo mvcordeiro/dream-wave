@@ -37,6 +37,62 @@ const SLIDER_FIELDS = [
   { key: 'particles', label: 'Sparkle density',  min: 0.00, max: 2.0, step: 0.05, format: v => `${v.toFixed(2)}\u00d7` },
 ];
 
+const STUDIES = new Set([
+  'frutiger_aero', 'frutiger_metro', 'windows_7', 'windows_vista',
+  'aurora_silk', 'cosmic_nebula', 'neon_horizon', 'contour_drift',
+]);
+const SCENES = [
+  'Glass Garden', 'Sunflower Sky', 'Lakeside', 'Reef Portal', 'Sailing District',
+  'Butterfly Lane', 'Balloon Meadow', 'Ocean Time', 'Island Drive', 'Living Planet', 'Lily Breeze',
+];
+const STUDY_SLIDERS = [
+  ['speed', 'Speed', 0.05, 2.5],
+  ['intensity', 'Brightness', 0.2, 2.2],
+  ['particles', 'Saturation', 0, 2],
+  ['thickness', 'Contrast', 0.4, 2.2],
+  ['scale', 'Zoom', 1, 2.2],
+].map(([key, label, min, max]) => ({
+  key, label, min, max, step: 0.05, format: value => Math.round(value * 100) + '%',
+}));
+
+function aeroControls() {
+  const interval = el('input', {
+    type: 'number', min: 1, max: 1440, step: 1, value: state.aeroMinutes || 15,
+    'aria-label': 'Minutes between scenes',
+    onChange: e => {
+      if (!e.target.value || !e.target.validity.valid) {
+        e.target.value = state.aeroMinutes;
+        return;
+      }
+      state.aeroMinutes = Number(e.target.value);
+      pushUpdate({ aeroMinutes: state.aeroMinutes }, true);
+    },
+  });
+  return Section({
+    title: 'Frutiger Aero',
+    children: [
+      el('select', {
+        id: 'aero-scene', 'aria-label': 'Scene',
+        onChange: e => {
+          state.aeroScene = Number(e.target.value);
+          pushUpdate({ aeroScene: state.aeroScene }, true);
+        },
+      }, SCENES.map((name, value) => el('option', { value, selected: value === state.aeroScene }, name))),
+      SwitchRow({
+        title: 'Rotate scenes',
+        description: 'Cycle through all 11 scenes in order',
+        checked: state.aeroMinutes > 0,
+        onToggle: enabled => {
+          state.aeroMinutes = enabled ? Number(interval.value) : 0;
+          pushUpdate({ aeroMinutes: state.aeroMinutes }, true);
+          render();
+        },
+      }),
+      state.aeroMinutes > 0 && el('label', { class: 'dw-row dw-interval' }, ['Change every', interval, 'minutes']),
+    ],
+  });
+}
+
 const SYSTEM_TOGGLES = [
   { key: 'autoPause',    title: 'Auto-pause when covered', description: 'Drops to 0% GPU behind maximized apps' },
   { key: 'pauseBattery', title: 'Pause on battery',        description: 'Suspends rendering when unplugged' },
@@ -59,23 +115,29 @@ const state = {
 };
 
 let pushTimer = null;
+let pending = {};
+let requests = Promise.resolve();
 function pushUpdate(payload, immediate = false) {
   const send = () => {
-    const body = new URLSearchParams(payload).toString();
-    fetch('/api/update', {
+    const update = pending;
+    const body = new URLSearchParams(update).toString();
+    pending = {};
+    requests = requests.then(() => fetch('/api/update', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body,
     })
       .then((r) => r.json())
       .then((data) => {
-        if (payload.action === 'reset' || payload.action === 'rescan' || payload.wp !== undefined) {
+        if (update.action === 'reset' || update.action === 'rescan' || update.wp !== undefined) {
           Object.assign(state, data);
           render();
         }
       })
-      .catch(() => {});
+      .catch(console.error));
   };
+  if (payload.wp !== undefined && Object.keys(pending).length) send();
+  Object.assign(pending, payload);
   clearTimeout(pushTimer);
   if (immediate) send();
   else pushTimer = setTimeout(send, 25);
@@ -88,6 +150,8 @@ function render() {
   const root = document.getElementById('app');
   const activePack = state.packs[state.activeIndex] || { name: 'PS3 XMB Wave', sub: '' };
 
+  state.nativePreview = STUDIES.has(activePack.id);
+  previewFrame.classList.toggle('dw-preview--study', state.nativePreview);
   const leftCol = el('div', { class: 'dw-editorial__left' }, [
     el('div', { class: 'dw-row--between' }, [
       el('div', {}, [
@@ -120,7 +184,6 @@ function render() {
             pack,
             active: state.activeIndex === idx,
             onClick: () => {
-              state.activeIndex = idx;
               state.themeIndex = -1;
               pushUpdate({ wp: idx }, true);
             },
@@ -131,7 +194,8 @@ function render() {
   ]);
 
   const rightCol = el('div', { class: 'dw-editorial__right' }, [
-    Section({
+    activePack.id === 'frutiger_aero' && aeroControls(),
+    !state.nativePreview && Section({
       title: 'Palette',
       action: Button({ label: 'Reset', variant: 'ghost', size: 'sm', onClick: () => pushUpdate({ action: 'reset' }, true) }),
       children: [
@@ -176,9 +240,12 @@ function render() {
     }),
 
     Section({
-      title: 'Motion and geometry',
+      title: state.nativePreview ? 'Motion and appearance' : 'Motion and geometry',
+      action: state.nativePreview && Button({
+        label: 'Reset', variant: 'ghost', size: 'sm', onClick: () => pushUpdate({ action: 'reset' }, true),
+      }),
       children: el('div', { class: 'dw-grid-2--sliders' },
-        SLIDER_FIELDS.map((s) =>
+        (state.nativePreview ? STUDY_SLIDERS : SLIDER_FIELDS).map((s) =>
           SliderControl({
             label: s.label,
             value: state[s.key],

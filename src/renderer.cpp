@@ -2,6 +2,8 @@
 
 #include <d3dcompiler.h>
 #include <cmath>
+#include <wincodec.h>
+#include <algorithm>
 #include <cstring>
 
 using Microsoft::WRL::ComPtr;
@@ -19,7 +21,10 @@ struct alignas(16) WallpaperParamsCB {
     float bgBottom[4];     // rgb + particleDensity
     float wavePrimary[4];  // rgb + angleRadians
     float waveSecondary[4];// rgb + waveScale
-    float particleColor[4];// rgb + thickness
+    float particleColor[4]; // rgb + thickness
+    float crop[2];
+    int scene;
+    float padding;
 };
 
 static_assert(sizeof(WallpaperParamsCB) % 16 == 0, "Constant buffer must be 16-byte aligned");
@@ -149,6 +154,12 @@ void Renderer::Shutdown() {
         m_context->ClearState();
         m_context->Flush();
     }
+    m_studioView.Reset();
+    m_readback.Reset();
+    m_studioTarget.Reset();
+    m_image.Reset();
+    m_sampler.Reset();
+    m_scene = -1;
     m_constantBuffer.Reset();
     m_pixelShader.Reset();
     m_vertexShader.Reset();
@@ -233,7 +244,68 @@ void Renderer::DetachPreview() {
     m_previewSwapChain.Reset();
 }
 
-bool Renderer::LoadPixelShader(const std::wstring& hlslPath, std::wstring& outError) {
+bool Renderer::SetScene(int scene) {
+    if (scene < 0 && m_scene < 0) return true;
+    if (scene < 0) {
+        m_image.Reset();
+        m_scene = -1;
+        return true;
+    }
+
+    // Decode only the active JPEG. Commit the new view after the entire upload succeeds.
+    const auto path = ScenePath(scene);
+    ComPtr<IWICImagingFactory> factory;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICFormatConverter> converter;
+    if (path.empty() || FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) ||
+        FAILED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
+                                                  WICDecodeMetadataCacheOnDemand, &decoder)) ||
+        FAILED(decoder->GetFrame(0, &frame)) || FAILED(factory->CreateFormatConverter(&converter))) return false;
+
+    UINT width = 0, height = 0;
+    if (FAILED(frame->GetSize(&width, &height)) || !width || !height) return false;
+    ComPtr<IWICBitmapScaler> scaler;
+    IWICBitmapSource* source = frame.Get();
+    if (width > 1920) {
+        height = MulDiv(height, 1920, width);
+        width = 1920;
+        if (FAILED(factory->CreateBitmapScaler(&scaler)) ||
+            FAILED(scaler->Initialize(source, width, height, WICBitmapInterpolationModeFant))) return false;
+        source = scaler.Get();
+    }
+    if (FAILED(converter->Initialize(source, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone,
+                                     nullptr, 0, WICBitmapPaletteTypeCustom))) return false;
+    std::vector<BYTE> pixels(width * height * 4);
+    if (FAILED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(pixels.size()), pixels.data()))) return false;
+
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA data{pixels.data(), width * 4, 0};
+    ComPtr<ID3D11Texture2D> texture;
+    ComPtr<ID3D11ShaderResourceView> view;
+    if (FAILED(m_device->CreateTexture2D(&desc, &data, &texture)) ||
+        FAILED(m_device->CreateShaderResourceView(texture.Get(), nullptr, &view))) return false;
+    if (!m_sampler) {
+        D3D11_SAMPLER_DESC sampler{};
+        sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        if (FAILED(m_device->CreateSamplerState(&sampler, &m_sampler))) return false;
+    }
+    m_image = std::move(view);
+    m_aspect = static_cast<float>(width) / static_cast<float>(height);
+    m_scene = scene;
+    return true;
+}
+
+bool Renderer::LoadPixelShader(const WallpaperPack& pack, int aeroScene, std::wstring& outError) {
+    const auto& hlslPath = pack.shaderPath;
     if (!m_device) {
         outError = L"D3D11 device not initialized.";
         return false;
@@ -262,6 +334,15 @@ bool Renderer::LoadPixelShader(const std::wstring& hlslPath, std::wstring& outEr
         return false;
     }
 
+    int scene = -1;
+    if (pack.id == L"frutiger_aero") scene = AeroSceneId(aeroScene);
+    if (pack.id == L"frutiger_metro") scene = 1;
+    if (pack.id == L"windows_7") scene = 2;
+    if (pack.id == L"windows_vista") scene = 3;
+    if (!SetScene(scene)) {
+        outError = L"Unable to load the wallpaper image.";
+        return false;
+    }
     m_pixelShader = std::move(newShader);
     return true;
 }
@@ -274,6 +355,10 @@ void Renderer::DrawToTarget(ID3D11RenderTargetView* rtv, int width, int height, 
         auto* cb = reinterpret_cast<WallpaperParamsCB*>(mapped.pData);
         cb->resolution[0] = static_cast<float>(width);
         cb->resolution[1] = static_cast<float>(height);
+        float ratio = static_cast<float>(width) / static_cast<float>(height) / m_aspect;
+        cb->crop[0] = std::min(1.f, ratio);
+        cb->crop[1] = std::min(1.f, 1.f / ratio);
+        cb->scene = m_scene;
         cb->time = elapsedTime;
         cb->speed = params.speed;
 
@@ -317,6 +402,8 @@ void Renderer::DrawToTarget(ID3D11RenderTargetView* rtv, int width, int height, 
     m_context->IASetInputLayout(nullptr);
     m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     m_context->VSSetShader(m_vertexShader.Get(), nullptr, 0);
+    m_context->PSSetShaderResources(0, 1, m_image.GetAddressOf());
+    m_context->PSSetSamplers(0, 1, m_sampler.GetAddressOf());
     m_context->PSSetShader(m_pixelShader.Get(), nullptr, 0);
 
     ID3D11Buffer* cb = m_constantBuffer.Get();
@@ -334,4 +421,32 @@ void Renderer::RenderPreview(float elapsedTime, const WallpaperParams& params) {
     if (!m_previewSwapChain || !m_previewRtv) return;
     DrawToTarget(m_previewRtv.Get(), m_previewWidth, m_previewHeight, elapsedTime, params);
     m_previewSwapChain->Present(0, 0);
+}
+
+bool Renderer::StudioFrame(float time, const WallpaperParams& params, std::string& pixels) {
+    constexpr UINT width = 640, height = 360, stride = width * 4;
+    if (!m_studioView) {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = width;
+        desc.Height = height;
+        desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+        if (FAILED(m_device->CreateTexture2D(&desc, nullptr, m_studioTarget.ReleaseAndGetAddressOf()))) return false;
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.BindFlags = 0;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(m_device->CreateTexture2D(&desc, nullptr, &m_readback)) ||
+            FAILED(m_device->CreateRenderTargetView(m_studioTarget.Get(), nullptr, &m_studioView))) return false;
+    }
+    DrawToTarget(m_studioView.Get(), width, height, time, params);
+    m_context->CopyResource(m_readback.Get(), m_studioTarget.Get());
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    pixels.resize(stride * height);
+    if (FAILED(m_context->Map(m_readback.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+    for (UINT row = 0; row < height; ++row) {
+        memcpy(pixels.data() + row * stride, static_cast<BYTE*>(mapped.pData) + row * mapped.RowPitch, stride);
+    }
+    m_context->Unmap(m_readback.Get(), 0);
+    return true;
 }

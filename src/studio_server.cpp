@@ -94,6 +94,8 @@ std::string BuildStateJson(AppState& app) {
     WallpaperParams p = active ? active->current : WallpaperParams{};
 
     os << "{";
+    os << "\"aeroScene\":" << app.settings.aeroScene << ",";
+    os << "\"aeroMinutes\":" << app.settings.aeroMinutes << ",";
     os << "\"activeIndex\":" << app.activeIndex << ",";
     os << "\"bgTop\":\"" << WideToUtf8(Color3ToHex(p.bgTop)) << "\",";
     os << "\"bgBottom\":\"" << WideToUtf8(Color3ToHex(p.bgBottom)) << "\",";
@@ -137,8 +139,11 @@ void SendHttpResponse(SOCKET client, const char* status, const char* contentType
         << "Connection: close\r\n\r\n";
     std::string h = hdr.str();
     send(client, h.data(), static_cast<int>(h.size()), 0);
-    if (!body.empty()) {
-        send(client, body.data(), static_cast<int>(body.size()), 0);
+    size_t offset = 0;
+    while (offset < body.size()) {
+        int sent = send(client, body.data() + offset, static_cast<int>(body.size() - offset), 0);
+        if (sent <= 0) break;
+        offset += sent;
     }
 }
 
@@ -146,6 +151,7 @@ void HandleClient(SOCKET client) {
     DWORD timeout = 2000;
     setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
 
+    setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
     std::string req;
     char buf[4096];
     int n = recv(client, buf, sizeof(buf), 0);
@@ -181,10 +187,11 @@ void HandleClient(SOCKET client) {
     }
 
     if (firstLine.rfind("GET ", 0) == 0) {
-        if (reqPath == "/api/state" && g_serverApp && g_serverApp->controlHwnd) {
+        if ((reqPath == "/api/state" || reqPath == "/api/frame") && g_serverApp && g_serverApp->controlHwnd) {
             StudioSyncRequest sr;
+            sr.frame = reqPath == "/api/frame";
             SendMessageW(g_serverApp->controlHwnd, WM_STUDIO_SYNC, 0, reinterpret_cast<LPARAM>(&sr));
-            SendHttpResponse(client, "200 OK", "application/json", sr.response);
+            SendHttpResponse(client, "200 OK", sr.frame ? "application/octet-stream" : "application/json", sr.response);
             closesocket(client);
             return;
         }
@@ -276,6 +283,12 @@ void StopStudioServer() {
         g_listenSock = INVALID_SOCKET;
     }
     if (g_serverThread.joinable()) {
+        // A final frame request may be waiting on SendMessage while the UI thread exits.
+        HANDLE thread = g_serverThread.native_handle();
+        while (MsgWaitForMultipleObjects(1, &thread, FALSE, INFINITE, QS_SENDMESSAGE) == WAIT_OBJECT_0 + 1) {
+            MSG msg{};
+            PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE);
+        }
         g_serverThread.join();
     }
     g_port = 0;
@@ -302,6 +315,12 @@ void LaunchStudioUI(AppState& app) {
 
 void HandleStudioSyncOnMainThread(AppState& app, StudioSyncRequest* req) {
     if (!req) return;
+    if (req->frame && app.ActivePack()) {
+        app.lastStudioFrame = GetTickCount64();
+        if (app.renderer.StudioFrame(app.animationTime, app.ActivePack()->current, req->response))
+            req->response.push_back(static_cast<char>(app.settings.aeroScene));
+        return;
+    }
     if (!req->body.empty()) {
         auto kv = ParseForm(req->body);
         bool saveNeeded = false;
@@ -314,6 +333,19 @@ void HandleStudioSyncOnMainThread(AppState& app, StudioSyncRequest* req) {
         }
 
         WallpaperPack* pack = app.ActivePack();
+        if (pack && pack->id == L"frutiger_aero") {
+            if (kv.count("aeroScene")) {
+                saveNeeded = SelectAeroScene(app, std::atoi(kv["aeroScene"].c_str()));
+            }
+            if (kv.count("aeroMinutes")) {
+                int minutes = std::atoi(kv["aeroMinutes"].c_str());
+                if (minutes >= 0 && minutes <= 1440) {
+                    app.settings.aeroMinutes = minutes;
+                    app.aeroStart = GetTickCount64();
+                    saveNeeded = true;
+                }
+            }
+        }
         if (pack) {
             if (kv.count("bgTop"))    { pack->current.bgTop = Color3FromHex(Utf8ToWide(kv["bgTop"]), pack->current.bgTop); saveNeeded = true; }
             if (kv.count("bgBottom")) { pack->current.bgBottom = Color3FromHex(Utf8ToWide(kv["bgBottom"]), pack->current.bgBottom); saveNeeded = true; }

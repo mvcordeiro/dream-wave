@@ -1,74 +1,26 @@
-// DreamWave - Aurora Borealis Curtains (HLSL ps_5_0)
-cbuffer WallpaperParams : register(b0) {
-    float2 uResolution;
-    float  uTime;
-    float  uSpeed;
-    float4 uBgTop;
-    float4 uBgBottom;
-    float4 uWavePrimary;
-    float4 uWaveSecondary;
-    float4 uParticleColor;
-};
+#include "../study.hlsli"
 
-struct PSInput {
-    float4 pos : SV_POSITION;
-    float2 uv  : TEXCOORD0;
-};
+float3 paint(float2 p, float2 uv, float t)
+{
+    float3 c = 0;
 
-float Hash21(float2 p) {
-    p = frac(p * float2(234.34, 435.345));
-    p += dot(p, p + 34.23);
-    return frac(p.x * p.y);
-}
-
-float2 Rotate2D(float2 p, float a) {
-    float s = sin(a), c = cos(a);
-    return float2(p.x * c - p.y * s, p.x * s + p.y * c);
-}
-
-float4 PSMain(PSInput input) : SV_TARGET {
-    float2 uv = input.uv;
-    float aspect = uResolution.x / max(uResolution.y, 1.0);
-    float t = uTime * 0.6;
-    float intensity = uBgTop.a;
-    float starDensity = uBgBottom.a;
-    float angle = uWavePrimary.a;
-    float scale = max(uWaveSecondary.a, 0.25);
-    float thick = max(uParticleColor.a, 0.25);
-
-    float3 col = lerp(uBgTop.rgb, uBgBottom.rgb, pow(uv.y, 1.1));
-    float2 p = Rotate2D(float2((uv.x - 0.5) * aspect, 0.5 - uv.y), angle) / scale;
-    p.y += 0.5;
-
-    float3 auroraCol = 0.0;
-    [unroll]
-    for (int i = 0; i < 4; ++i) {
-        float fi = (float)i;
-        float sway = sin(p.x * (1.8 + fi * 0.55) + t * (0.7 + fi * 0.15) + fi * 1.7) * 0.18
-                   + cos(p.x * (3.1 - fi * 0.3) - t * 0.45 + fi * 2.3) * 0.08;
-        float baseH = 0.34 + fi * 0.07 + sway;
-        float curtain = smoothstep(baseH - 0.08 * thick, baseH + 0.04 * thick, p.y)
-                      * exp(-max(0.0, p.y - baseH) * ((4.2 - fi * 0.4) / thick));
-        float streaks = 0.65 + 0.35 * sin(p.x * (14.0 + fi * 5.0) + sway * 10.0 + t * 1.1);
-        float band = curtain * streaks * (0.42 - fi * 0.06);
-        float3 bandColor = lerp(uWavePrimary.rgb, uWaveSecondary.rgb, saturate((p.y - baseH) * 2.2 + fi * 0.18));
-        auroraCol += bandColor * band;
+    c = lerp(float3(.039, .087, .118), float3(.012, .024, .063), uv.y);
+    c += float3(.66, .77, .87) * (stars(p, 76., .37) + .3 * stars(p, 113., .26));
+    for (int j = 0; j < 2; j++)
+    {
+        float k = float(j);
+        float x = p.x;
+        float hem = .105 + .16 * sin(2.8 * x + .47 + t * .13 + k * .6) + .058 * sin(7. * x - t * .21) + k * .105;
+        float height = p.y - hem;
+        float rays = .37 + .63 * valueNoise(float2(x * 102. + 2. * sin(height * 4.) + k * 11., t * .19));
+        float width = exp(-3.2 * abs(x - .27 - k * .12));
+        float veil = smoothstep(-.013, .035, height) * exp(-max(0., height) * 6.5) * rays;
+        float3 hue = lerp(float3(.12, .98, .62), float3(.21, .43, 1.), .37 * k + .55 * smoothstep(.025, .28, height));
+        c += hue * width * (veil * .66 + glow(height, .021) * (.13 + .21 * rays)) * (1. - .30 * k);
     }
-
-    col += auroraCol * intensity;
-
-    if (starDensity > 0.001) {
-        float2 sp = float2(uv.x * aspect, uv.y) * 26.0;
-        float2 id = floor(sp);
-        float2 gv = frac(sp) - 0.5;
-        float rnd = Hash21(id);
-        if (rnd > 0.84) {
-            float star = smoothstep(0.09, 0.01, length(gv));
-            float twinkle = 0.55 + 0.45 * sin(t * 2.8 + rnd * 40.0);
-            col += uParticleColor.rgb * star * twinkle * starDensity * (1.0 - uv.y * 0.6) * 0.7;
-        }
-    }
-
-    float dither = (Hash21(input.pos.xy + frac(t)) - 0.5) / 255.0;
-    return float4(saturate(col + dither), 1.0);
+    float ridge = -.335 + fb(float2(p.x * 4., 7.)) * .15;
+    c = lerp(float3(.015, .025, .042), c, smoothstep(ridge, ridge + .007, p.y));
+    float front = -.428 + fb(float2(p.x * 6., 13.)) * .12;
+    c = lerp(float3(.008, .014, .028), c, smoothstep(front, front + .006, p.y));
+    return c;
 }

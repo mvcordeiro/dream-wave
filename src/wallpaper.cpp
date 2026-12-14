@@ -101,6 +101,8 @@ static void WriteFileForced(const fs::path& path, const char* content) {
 void EnsureDefaultWallpapers(const std::wstring& dataDir) {
     fs::path root = fs::path(dataDir) / L"wallpapers";
     std::error_code ec;
+    if (!fs::exists(root / L"study.hlsli", ec))
+        WriteFileForced(root / L"study.hlsli", BuiltinWallpapers::kStudy);
     for (const auto& def : BuiltinWallpapers::kAllPacks) {
         fs::path packDir = root / def.id;
         fs::path iniPath = packDir / L"wallpaper.ini";
@@ -109,7 +111,7 @@ void EnsureDefaultWallpapers(const std::wstring& dataDir) {
         bool needsWrite = !fs::exists(iniPath, ec) || !fs::exists(hlslPath, ec);
         if (!needsWrite) {
             int ver = GetPrivateProfileIntW(L"Wallpaper", L"schema_version", 1, iniPath.c_str());
-            if (ver < 2) needsWrite = true;
+            if (ver < def.version) needsWrite = true;
         }
         if (needsWrite) {
             WriteFileForced(iniPath, def.ini);
@@ -171,10 +173,16 @@ static float ReadIniFloat(const std::wstring& file, const std::wstring& section,
     }
 }
 
+static void WriteChangedValue(const wchar_t* section, const wchar_t* key, const wchar_t* value, const wchar_t* file) {
+    wchar_t previous[256] = {};
+    GetPrivateProfileStringW(section, key, L"", previous, 256, file);
+    if (wcscmp(previous, value) != 0) WritePrivateProfileStringW(section, key, value, file);
+}
+
 static void WriteIniFloat(const std::wstring& file, const std::wstring& section, const std::wstring& key, float val) {
     wchar_t buf[32] = {};
     swprintf_s(buf, L"%.3f", val);
-    WritePrivateProfileStringW(section.c_str(), key.c_str(), buf, file.c_str());
+    WriteChangedValue(section.c_str(), key.c_str(), buf, file.c_str());
 }
 
 static void LoadParamsFromIni(const std::wstring& file, const std::wstring& section, WallpaperParams& p) {
@@ -191,6 +199,45 @@ static void LoadParamsFromIni(const std::wstring& file, const std::wstring& sect
     p.thickness     = std::max(0.40f, std::min(2.2f, ReadIniFloat(file, section, L"thickness", p.thickness)));
 }
 
+std::wstring ScenePath(int scene) {
+    // Scene numbers match the shader constants. Slots 4-7 are procedural.
+    static constexpr const wchar_t* names[] = {
+        L"glass_garden.jpg",
+        L"frutiger_metro.jpg",
+        L"windows_7.jpg",
+        L"windows_vista.jpg",
+        L"",
+        L"",
+        L"",
+        L"",
+        L"sunflower_sky.jpg",
+        L"lakeside.jpg",
+        L"reef_portal.jpg",
+        L"sailing_district.jpg",
+        L"butterfly_lane.jpg",
+        L"balloon_meadow.jpg",
+        L"ocean_time.jpg",
+        L"island_drive.jpg",
+        L"living_planet.jpg",
+        L"lily_breeze.jpg",
+    };
+    if (scene < 0 || static_cast<size_t>(scene) >= std::size(names) || !names[scene][0]) return {};
+    return (fs::path(GetExeDir()) / L"assets" / L"scenes" / names[scene]).wstring();
+}
+
+static bool HasSceneImages(const std::wstring& id) {
+    std::error_code ec;
+    if (id == L"frutiger_aero") {
+        for (int i = 0; i < kAeroCount; ++i) {
+            if (!fs::is_regular_file(ScenePath(AeroSceneId(i)), ec)) return false;
+        }
+    }
+    if (id == L"frutiger_metro") return fs::is_regular_file(ScenePath(1), ec);
+    if (id == L"windows_7") return fs::is_regular_file(ScenePath(2), ec);
+    if (id == L"windows_vista") return fs::is_regular_file(ScenePath(3), ec);
+    return true;
+}
+
 static void ScanWallpaperRoot(const fs::path& root, std::unordered_set<std::wstring>& seenIds, std::vector<WallpaperPack>& packs) {
     std::error_code ec;
     if (!fs::exists(root, ec) || !fs::is_directory(root, ec)) return;
@@ -201,7 +248,9 @@ static void ScanWallpaperRoot(const fs::path& root, std::unordered_set<std::wstr
         if (!fs::exists(shader, ec)) continue;
 
         std::wstring id = entry.path().filename().wstring();
-        if (seenIds.count(id)) continue;
+        // Ignore retired built-ins left behind by earlier installs.
+        if (id == L"liquid_plasma" || id == L"ocean_caustics") continue;
+        if (!HasSceneImages(id) || seenIds.count(id)) continue;
         seenIds.insert(id);
 
         WallpaperPack pack;
@@ -233,9 +282,9 @@ std::vector<WallpaperPack> DiscoverWallpapers(const std::wstring& exeDir, const 
 
     auto orderRank = [](const std::wstring& id) -> int {
         if (id == L"ps3_xmb_wave")   return 0;
-        if (id == L"ocean_caustics") return 1;
+        if (id == L"frutiger_aero") return 1;
         if (id == L"aurora_silk")    return 2;
-        if (id == L"liquid_plasma")  return 3;
+        if (id == L"contour_drift") return 3;
         if (id == L"neon_horizon")   return 4;
         if (id == L"cosmic_nebula")  return 5;
         return 100;
@@ -250,34 +299,45 @@ std::vector<WallpaperPack> DiscoverWallpapers(const std::wstring& exeDir, const 
     return packs;
 }
 
+static std::wstring SettingsSection(const std::wstring& id) {
+    // The redesigned packs use different slider meanings. Preserve the legacy values for older builds.
+    const bool redesigned = id == L"aurora_silk" || id == L"cosmic_nebula" || id == L"neon_horizon";
+    return (redesigned ? L"Pack_v3_" : L"Pack_") + id;
+}
+
 void LoadUserSettings(const std::wstring& dataDir, AppSettings& app, std::vector<WallpaperPack>& packs) {
     std::wstring ini = (fs::path(dataDir) / L"settings.ini").wstring();
     app.activeWallpaperId = ReadIniStr(ini, L"App", L"active_wallpaper", L"ps3_xmb_wave");
+    app.aeroScene = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"App", L"aero_scene", 0, ini.c_str())), 0, kAeroCount - 1);
+    app.aeroMinutes = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"App", L"aero_minutes", 0, ini.c_str())), 0, 1440);
     app.targetFps = GetPrivateProfileIntW(L"App", L"target_fps", 60, ini.c_str());
     if (app.targetFps != 30 && app.targetFps != 60 && app.targetFps != 120) app.targetFps = 60;
     app.autoPause = GetPrivateProfileIntW(L"App", L"auto_pause", 1, ini.c_str()) != 0;
     app.pauseOnBattery = GetPrivateProfileIntW(L"App", L"pause_on_battery", 0, ini.c_str()) != 0;
 
     for (auto& pack : packs) {
-        std::wstring section = L"Pack_" + pack.id;
+        std::wstring section = SettingsSection(pack.id);
         LoadParamsFromIni(ini, section, pack.current);
     }
 }
 
 void SaveUserSettings(const std::wstring& dataDir, const AppSettings& app, const std::vector<WallpaperPack>& packs) {
     std::wstring ini = (fs::path(dataDir) / L"settings.ini").wstring();
-    WritePrivateProfileStringW(L"App", L"active_wallpaper", app.activeWallpaperId.c_str(), ini.c_str());
-    WritePrivateProfileStringW(L"App", L"target_fps", std::to_wstring(app.targetFps).c_str(), ini.c_str());
-    WritePrivateProfileStringW(L"App", L"auto_pause", app.autoPause ? L"1" : L"0", ini.c_str());
-    WritePrivateProfileStringW(L"App", L"pause_on_battery", app.pauseOnBattery ? L"1" : L"0", ini.c_str());
+    WriteChangedValue(L"App", L"active_wallpaper", app.activeWallpaperId.c_str(), ini.c_str());
+    WriteChangedValue(L"App", L"aero_scene", std::to_wstring(app.aeroScene).c_str(), ini.c_str());
+    WriteChangedValue(L"App", L"aero_minutes", std::to_wstring(app.aeroMinutes).c_str(), ini.c_str());
+    WriteChangedValue(L"App", L"target_fps", std::to_wstring(app.targetFps).c_str(), ini.c_str());
+    WriteChangedValue(L"App", L"auto_pause", app.autoPause ? L"1" : L"0", ini.c_str());
+    WriteChangedValue(L"App", L"pause_on_battery", app.pauseOnBattery ? L"1" : L"0", ini.c_str());
 
     for (const auto& pack : packs) {
-        std::wstring section = L"Pack_" + pack.id;
-        WritePrivateProfileStringW(section.c_str(), L"bg_top", Color3ToHex(pack.current.bgTop).c_str(), ini.c_str());
-        WritePrivateProfileStringW(section.c_str(), L"bg_bottom", Color3ToHex(pack.current.bgBottom).c_str(), ini.c_str());
-        WritePrivateProfileStringW(section.c_str(), L"wave_primary", Color3ToHex(pack.current.wavePrimary).c_str(), ini.c_str());
-        WritePrivateProfileStringW(section.c_str(), L"wave_secondary", Color3ToHex(pack.current.waveSecondary).c_str(), ini.c_str());
-        WritePrivateProfileStringW(section.c_str(), L"particle_color", Color3ToHex(pack.current.particleColor).c_str(), ini.c_str());
+        if (pack.id != app.activeWallpaperId) continue;
+        std::wstring section = SettingsSection(pack.id);
+        WriteChangedValue(section.c_str(), L"bg_top", Color3ToHex(pack.current.bgTop).c_str(), ini.c_str());
+        WriteChangedValue(section.c_str(), L"bg_bottom", Color3ToHex(pack.current.bgBottom).c_str(), ini.c_str());
+        WriteChangedValue(section.c_str(), L"wave_primary", Color3ToHex(pack.current.wavePrimary).c_str(), ini.c_str());
+        WriteChangedValue(section.c_str(), L"wave_secondary", Color3ToHex(pack.current.waveSecondary).c_str(), ini.c_str());
+        WriteChangedValue(section.c_str(), L"particle_color", Color3ToHex(pack.current.particleColor).c_str(), ini.c_str());
         WriteIniFloat(ini, section, L"speed", pack.current.speed);
         WriteIniFloat(ini, section, L"intensity", pack.current.intensity);
         WriteIniFloat(ini, section, L"particles", pack.current.particles);

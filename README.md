@@ -6,7 +6,7 @@
 
 <p align="center">
   PS3 XMB-inspired live wallpaper engine for Windows. Pure C++20, Win32, and Direct3D 11.<br/>
-  <strong>~8 MB RAM</strong> &bull; <strong>&lt; 1% CPU</strong> &bull; <strong>Auto-pause on fullscreen &amp; battery</strong> &bull; <strong>Drop-in HLSL shaders</strong>
+  <strong>5 built-in wallpapers and 14 optional scenes</strong> &bull; <strong>Auto-pause on fullscreen &amp; battery</strong> &bull; <strong>Drop-in HLSL shaders</strong>
 </p>
 
 <p align="center">
@@ -18,30 +18,15 @@
 
 ---
 
-## Visuals
+## Wallpapers in v1.1.0
 
-<table>
-  <tr>
-    <td width="50%">
-      <img src="assets/screenshots/studio-ps3-wave.png" alt="PS3 XMB Wave in DreamWave Studio" />
-      <p align="center"><sub><b>PS3 XMB Wave</b> — flowing silk ribbons &amp; bokeh dust</sub></p>
-    </td>
-    <td width="50%">
-      <img src="assets/screenshots/studio-aurora.png" alt="Aurora Borealis in DreamWave Studio" />
-      <p align="center"><sub><b>Aurora Borealis</b> — polar curtains &amp; starry night sky</sub></p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="assets/screenshots/studio-synthwave.png" alt="Synthwave Horizon in DreamWave Studio" />
-      <p align="center"><sub><b>Synthwave Horizon</b> — glowing perspective grid &amp; retro sun</sub></p>
-    </td>
-    <td width="50%">
-      <img src="assets/screenshots/studio-caustics.png" alt="Ocean Caustics in DreamWave Studio" />
-      <p align="center"><sub><b>Ocean Caustics</b> — sunlit underwater rays &amp; rising bubbles</sub></p>
-    </td>
-  </tr>
-</table>
+![DreamWave Studio showing PS3 XMB Wave](assets/screenshots/studio-ps3-wave.png)
+
+**Play immediately** with PS3 XMB Wave, Contour Drift, Aurora Borealis, Cosmic Nebula and Synthwave Horizon. The three redesigned wallpapers and Contour Drift use the desktop Direct3D shader for their Studio previews. PS3 XMB Wave retains its original controls. Liquid Silk Plasma and Ocean Caustics have been retired.
+
+**Add your own JPEGs** to unlock Frutiger Metro, Windows 7, Windows Vista and Frutiger Aero. The app reads artwork locally. See the [file names and setup instructions](assets/scenes/README.md).
+
+**Frutiger Aero** groups 11 scenes under one card. Pick a scene or enable **Rotate scenes** and choose an interval of 1–1,440 minutes. The scenes share speed, brightness, saturation, contrast and zoom settings.
 
 ---
 
@@ -50,15 +35,15 @@
 ### Install (Recommended)
 1. Download **`DreamWaveSetup.exe`** from [Releases](https://github.com/mvcordeiro/dream-wave/releases/latest).
 2. Run the wizard. No administrator rights are required; it installs to `%LOCALAPPDATA%\Programs\DreamWave`, adds Start Menu/Desktop shortcuts, and registers in **Windows Settings → Apps → Installed Apps**.
-3. Left-click the wave icon in your **System Tray** anytime to open **DreamWave Studio** (customize colors, 12 themes, 6 motion/geometry sliders, FPS cap, and startup). Right-click for quick actions.
+3. Left-click the wave icon in your **System Tray** anytime to open **DreamWave Studio**. Right-click for quick actions.
 
 ### Portable
 Download **`DreamWave.exe`** and run it from any folder. Default shaders extract automatically on first launch.
 
 ### Footprint & Power
-- **Idle wallpaper engine:** `~8 MB` RAM, `< 1%` CPU (pure Win32 + Direct3D 11).
+- **Rendering:** Direct3D 11 renders the selected scene. Image-based packs load one background texture at a time.
 - **On-demand Studio UI:** Opens in a lightweight guest app window and exits completely on close (`0 MB` background overhead).
-- **Auto-pause:** Drops to `0%` GPU when a maximized/fullscreen app covers the desktop, when Windows locks, or when running on battery (optional).
+- **Auto-pause:** Pauses desktop rendering when a maximized/fullscreen app covers the desktop, when Windows locks, or when running on battery (optional).
 
 > **Note on Windows SmartScreen:** Release binaries are currently unsigned open-source builds. If Windows shows *"Windows protected your PC"*, click **More info → Run anyway**, verify against `SHA256SUMS.txt`, or build locally with `build.bat`.
 
@@ -76,7 +61,7 @@ wallpapers/
     └── shader.hlsl     # HLSL ps_5_0 pixel shader exporting PSMain
 ```
 
-Every pixel shader receives the shared 16-byte-aligned constant buffer:
+The built-in image packs extend the buffer with crop and scene data in `wallpapers/study.hlsli`. Every pixel shader receives the shared 16-byte-aligned constant buffer:
 
 ```hlsl
 cbuffer WallpaperParams : register(b0) {
@@ -105,7 +90,7 @@ ui/
   tokens.css           # Design tokens (graphite ramp, 4px spacing, radii, typography)
   components.css       # Reusable responsive component styles
   components.js        # Zero-dependency UI primitives (Button, Slider, Switch, Swatch, etc.)
-  preview.js           # Real-time Canvas2D shader preview loop
+  preview.js           # Native shader frames and PS3 Canvas2D preview
   app.js               # Editorial Studio screen composed from primitives
 installer/
   setup.cpp            # Native Win32 Install & Uninstall Wizard (embeds DreamWave.exe)
