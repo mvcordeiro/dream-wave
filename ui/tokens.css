@@ -1,0 +1,56 @@
+:root {
+  /* Neutral graphite ramp */
+  --dw-bg-deep: #09090b;
+  --dw-bg-page: #0f0f11;
+  --dw-bg-surface: #141416;
+  --dw-bg-raised: #1c1c1f;
+  --dw-bg-hover: #242428;
+
+  /* Hairlines */
+  --dw-border: rgba(237, 237, 237, 0.08);
+  --dw-border-strong: rgba(237, 237, 237, 0.16);
+  --dw-border-active: rgba(237, 237, 237, 0.30);
+
+  /* Text roles */
+  --dw-text-primary: #ededed;
+  --dw-text-secondary: #a1a1a6;
+  --dw-text-muted: #76767d;
+
+  /* Primary action and semantic status */
+  --dw-primary: #fafafa;
+  --dw-primary-fg: #09090b;
+  --dw-primary-hover: #e4e4e7;
+  --dw-positive: #4cc38a;
+  --dw-warning: #eab308;
+
+  /* Spacing scale (4px grid) */
+  --dw-space-1: 4px;
+  --dw-space-2: 8px;
+  --dw-space-3: 12px;
+  --dw-space-4: 16px;
+  --dw-space-5: 20px;
+  --dw-space-6: 24px;
+  --dw-space-7: 28px;
+
+  /* Radius scale */
+  --dw-radius-xs: 4px;
+  --dw-radius-sm: 6px;
+  --dw-radius-md: 8px;
+  --dw-radius-lg: 10px;
+  --dw-radius-xl: 12px;
+  --dw-radius-pill: 999px;
+
+  /* Typography */
+  --dw-font-sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --dw-font-mono: "Geist Mono", "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
+  --dw-text-xs: 11px;
+  --dw-text-sm: 12px;
+  --dw-text-base: 13px;
+  --dw-text-md: 14px;
+  --dw-text-xl: 20px;
+
+  /* Motion */
+  --dw-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dw-dur-fast: 140ms;
+  --dw-dur-mid: 180ms;
+}

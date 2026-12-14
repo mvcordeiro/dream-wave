@@ -1,0 +1,22 @@
+# Build artifacts
+build/
+*.obj
+*.res
+*.pdb
+*.ilk
+*.exp
+*.lib
+DreamWave.exe
+DreamWaveSetup.exe
+SHA256SUMS.txt
+studio_profile/
+
+# Local user settings
+settings.ini
+.dreamwave_write_test
+
+# IDE / OS files
+.vs/
+.vscode/
+Thumbs.db
+desktop.ini
